@@ -1,0 +1,991 @@
+// Synerzy Finance Portal - Complete Database Schema
+// Version 2.0 - February 2026
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/postgres-client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("POSTGRES_DATABASE_URL")
+  relationMode = "prisma"
+}
+
+// ============================================================================
+// Table 1 - Super Admin (separate from members, logs in with system ID)
+// ============================================================================
+model SuperAdmin {
+  id           String         @id @default(cuid())
+  systemId     String         @unique @map("system_id")
+  name         String
+  passwordHash String         @map("password_hash")
+  lastLoginAt  DateTime?      @map("last_login_at")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+  authSessions AuthSession[]  @relation("SuperAdminAuthSessions")
+
+  @@map("super_admin")
+}
+
+// ============================================================================
+// Table 2 - Users (Members, Admins, Finance Admins)
+// ============================================================================
+model User {
+  id                    String              @id @default(cuid())
+  memberId              String              @unique @map("member_id")
+  nameBangla            String              @map("name_bangla")
+  nameEnglish           String              @map("name_english")
+  fatherName            String?             @map("father_name")
+  motherName            String?             @map("mother_name")
+  dateOfBirth           DateTime?           @map("date_of_birth")
+  nidNumber             String?             @map("nid_number") // encrypted at app layer
+  presentAddress        String?             @map("present_address")
+  permanentAddress      String?             @map("permanent_address")
+  profession            String?
+  mobile                String              @unique
+  email                 String              @unique
+  passwordHash          String              @map("password_hash")
+  role                  Role                @default(MEMBER)
+  status                MemberStatus        @default(ACTIVE)
+  sharesCount           Int                 @default(1) @map("shares_count")
+  votingEligible        Boolean             @default(true) @map("voting_eligible")
+  membershipStart       DateTime            @map("membership_start")
+  tempPasswordHash      String?             @map("temp_password_hash")
+  tempPasswordExpiresAt DateTime?           @map("temp_password_expires_at")
+  mustResetPassword     Boolean             @default(false) @map("must_reset_password")
+  restrictionReason     String?             @map("restriction_reason")
+  restrictedAt          DateTime?           @map("restricted_at")
+  restrictedBy          String?             @map("restricted_by")
+  lastLoginAt           DateTime?           @map("last_login_at")
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  deletedAt             DateTime?           @map("deleted_at")
+
+  // Relations
+  nominees              Nominee[]
+  contributions         Contribution[]
+  paymentSessions       PaymentSession[]
+  extraPayments         ExtraPayment[]
+  fines                 Fine[]
+  loans                 Loan[]
+  loanRepayments        LoanRepayment[]
+  pollVotes             PollVote[]
+  discussions           Discussion[]
+  comments              Comment[]
+  notifications         Notification[]
+  roleHistory           RoleHistory[]
+  createdExpenses       OrganizationalExpense[]  @relation("ExpenseCreator")
+  updatedExpenses       OrganizationalExpense[]  @relation("ExpenseUpdater")
+  deletedExpenses       OrganizationalExpense[]  @relation("ExpenseDeleter")
+  initiatedTransfers    Transfer[]              @relation("TransferInitiator")
+  approvedTransfers     Transfer[]              @relation("TransferApprover")
+  createdInvestments    Investment[]            @relation("InvestmentCreator")
+  closedInvestments     Investment[]            @relation("InvestmentCloser")
+  investmentEntries     InvestmentEntry[]       @relation("EntryCreator")
+  profitDistributions   InvestmentProfitDistribution[] @relation("ProfitDistBy")
+  shareholderPayouts    InvestmentShareholderPayout[] @relation("PayoutMember")
+  shareholders          InvestmentShareholder[]  @relation("ShareholderMember")
+  emergencyTxsApproved  EmergencyFundTransaction[] @relation("EmrgFundApprovedBy")
+  emergencyTxsCreated   EmergencyFundTransaction[] @relation("EmrgFundCreatedBy")
+  auditLogs             AuditLog[]              @relation("UserAuditLogs")
+  authSessions          AuthSession[]           @relation("UserAuthSessions")
+
+  @@index([role])
+  @@index([status])
+  @@index([memberId])
+  @@index([email])
+  @@map("users")
+}
+
+model AuthSession {
+  id           String      @id @default(cuid())
+  jti          String      @unique
+  actorType    String      @map("actor_type")
+  userId       String?     @map("user_id")
+  superAdminId String?     @map("super_admin_id")
+  expiresAt    DateTime    @map("expires_at")
+  lastUsedAt   DateTime    @map("last_used_at")
+  revokedAt    DateTime?   @map("revoked_at")
+  createdAt    DateTime    @default(now()) @map("created_at")
+
+  user         User?       @relation("UserAuthSessions", fields: [userId], references: [id], onDelete: Cascade)
+  superAdmin   SuperAdmin? @relation("SuperAdminAuthSessions", fields: [superAdminId], references: [id], onDelete: Cascade)
+
+  @@index([actorType, revokedAt])
+  @@index([userId, revokedAt])
+  @@index([superAdminId, revokedAt])
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}
+
+enum Role {
+  ADMIN
+  FINANCE_ADMIN
+  MEMBER
+}
+
+enum MemberStatus {
+  ACTIVE
+  LATE
+  WARNED
+  RESTRICTED
+  CANCELLED
+  RELEASED
+}
+
+// ============================================================================
+// Table 3 - Nominees
+// ============================================================================
+model Nominee {
+  id               String    @id @default(cuid())
+  memberId         String    @map("member_id")
+  nomineeName      String    @map("nominee_name")
+  relationship     String
+  sharePercentage  Float     @map("share_percentage")
+  mobile           String?
+  presentAddress   String?   @map("present_address")
+  permanentAddress String?   @map("permanent_address")
+  bankName         String?   @map("bank_name")
+  bankBranch       String?   @map("bank_branch")
+  bankAccount      String?   @map("bank_account")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  member           User      @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@index([memberId])
+  @@map("nominees")
+}
+
+// ============================================================================
+// Table 4 - Holders
+// ============================================================================
+model Holder {
+  id              String              @id @default(cuid())
+  holderCode      String              @unique @map("holder_code")
+  holderName      String              @map("holder_name")
+  holderType      HolderType          @map("holder_type")
+  description     String?
+  isActive        Boolean             @default(true) @map("is_active")
+  sortOrder       Int                 @default(0) @map("sort_order")
+  createdAt       DateTime            @default(now()) @map("created_at")
+  updatedAt       DateTime            @updatedAt @map("updated_at")
+
+  // Relations
+  holderTransactions        HolderTransaction[]
+  contributionHolders       Contribution[]
+  paymentSessionHolders     PaymentSession[]
+  extraPaymentHolders       ExtraPayment[]
+  expenseHolders            OrganizationalExpense[]
+  transferFrom              Transfer[]               @relation("TransferFrom")
+  transferTo                Transfer[]               @relation("TransferTo")
+  investmentFunding         InvestmentFunding[]
+  loanFromHolders           Loan[]
+  loanRepaymentToHolders    LoanRepayment[]
+  profitDistributionHolders InvestmentProfitDistribution[]
+
+  @@index([holderCode])
+  @@map("holders")
+}
+
+enum HolderType {
+  BANK_ACCOUNT
+  PERSON
+}
+
+// ============================================================================
+// Table 5 - Holder Transactions (Immutable Ledger)
+// ============================================================================
+model HolderTransaction {
+  id              String                @id @default(cuid())
+  holderId        String                @map("holder_id")
+  transactionType HolderTransactionType @map("transaction_type")
+  direction       Direction
+  amount          Float
+  description     String
+  referenceType   String                @map("reference_type")
+  referenceId     String                @map("reference_id")
+  transactionDate DateTime              @map("transaction_date")
+  createdBy       String                @map("created_by")
+  createdAt       DateTime              @default(now()) @map("created_at")
+
+  holder          Holder                @relation(fields: [holderId], references: [id], onDelete: Restrict)
+
+  @@index([holderId])
+  @@index([referenceType, referenceId])
+  @@index([transactionDate])
+  @@index([transactionType])
+  @@map("holder_transactions")
+}
+
+enum HolderTransactionType {
+  CONTRIBUTION_IN
+  EXTRA_PAYMENT_IN
+  TRANSFER_IN
+  TRANSFER_OUT
+  INVESTMENT_OUT
+  INVESTMENT_RETURN_IN
+  RECURRING_PROFIT_IN
+  EXPENSE_OUT
+  LOAN_OUT
+  LOAN_REPAYMENT_IN
+  EMERGENCY_FUND_OUT
+}
+
+enum Direction {
+  IN
+  OUT
+}
+
+// ============================================================================
+// Table 6 - Contribution Cycles
+// ============================================================================
+model ContributionCycle {
+  id             String        @id @default(cuid())
+  cycleName      String        @map("cycle_name")
+  cycleMonth     DateTime      @unique @map("cycle_month")
+  dueDate        DateTime      @map("due_date")
+  amountPerShare Float         @map("amount_per_share")
+  status         CycleStatus   @default(OPEN)
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  contributions  Contribution[]
+  fines          Fine[]
+
+  @@index([cycleMonth])
+  @@index([status])
+  @@map("contribution_cycles")
+}
+
+enum CycleStatus {
+  OPEN
+  CLOSED
+}
+
+// ============================================================================
+// Table 7 - Contributions
+// ============================================================================
+model Contribution {
+  id                  String             @id @default(cuid())
+  memberId            String             @map("member_id")
+  cycleId             String             @map("cycle_id")
+  amountDue           Float              @map("amount_due")
+  amountPaid          Float              @default(0) @map("amount_paid")
+  paymentDate         DateTime?          @map("payment_date")
+  daysLate            Int                @default(0) @map("days_late")
+  holderId            String?            @map("holder_id")
+  paymentMethod       PaymentMethod?     @map("payment_method")
+  referenceNumber     String?            @map("reference_number")
+  isAdvance           Boolean            @default(false) @map("is_advance")
+  status              ContributionStatus @default(UNPAID)
+  holderTransactionId String?            @map("holder_transaction_id")
+  paymentSessionId    String?            @map("payment_session_id")
+  createdBy           String             @map("created_by")
+  updatedBy           String?            @map("updated_by")
+  createdAt           DateTime           @default(now()) @map("created_at")
+  updatedAt           DateTime           @updatedAt @map("updated_at")
+
+  member              User               @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  cycle               ContributionCycle  @relation(fields: [cycleId], references: [id], onDelete: Restrict)
+  holder              Holder?            @relation(fields: [holderId], references: [id])
+
+  @@unique([memberId, cycleId])
+  @@index([memberId])
+  @@index([cycleId])
+  @@index([status])
+  @@index([holderId])
+  @@map("contributions")
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  MOBILE_BANKING
+}
+
+enum ContributionStatus {
+  PAID
+  LATE
+  PARTIAL
+  UNPAID
+  ADVANCE
+}
+
+// ============================================================================
+// Table 8 - Payment Sessions
+// ============================================================================
+model PaymentSession {
+  id              String    @id @default(cuid())
+  memberId        String    @map("member_id")
+  totalAmount     Float     @map("total_amount")
+  holderId        String    @map("holder_id")
+  paymentDate     DateTime  @map("payment_date")
+  referenceNumber String?   @map("reference_number")
+  monthsCovered   Int       @map("months_covered")
+  createdBy       String    @map("created_by")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  member          User      @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  holder          Holder    @relation(fields: [holderId], references: [id])
+
+  @@index([memberId])
+  @@map("payment_sessions")
+}
+
+// ============================================================================
+// Table 9 - Extra Payments
+// ============================================================================
+model ExtraPayment {
+  id                  String    @id @default(cuid())
+  memberId            String?   @map("member_id")
+  description         String
+  amount              Float
+  paymentDate         DateTime  @map("payment_date")
+  holderId            String    @map("holder_id")
+  referenceNumber     String?   @map("reference_number")
+  holderTransactionId String?   @map("holder_transaction_id")
+  createdBy           String    @map("created_by")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  member              User?     @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  holder              Holder    @relation(fields: [holderId], references: [id], onDelete: Restrict)
+
+  @@index([memberId])
+  @@index([paymentDate])
+  @@map("extra_payments")
+}
+
+// ============================================================================
+// Table 10 - Fines
+// ============================================================================
+model Fine {
+  id                String      @id @default(cuid())
+  memberId          String      @map("member_id")
+  cycleId           String      @map("cycle_id")
+  fineAmount        Float       @map("fine_amount")
+  fineReason        FineReason  @map("fine_reason")
+  consecutiveMonths Int         @default(1) @map("consecutive_months")
+  status            FineStatus  @default(ACTIVE)
+  waivedBy          String?     @map("waived_by")
+  waiverReason      String?     @map("waiver_reason")
+  waivedAt          DateTime?   @map("waived_at")
+  createdAt         DateTime    @default(now()) @map("created_at")
+  updatedAt         DateTime    @updatedAt @map("updated_at")
+
+  member            User        @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  cycle             ContributionCycle @relation(fields: [cycleId], references: [id], onDelete: Restrict)
+
+  @@index([memberId])
+  @@index([status])
+  @@map("fines")
+}
+
+enum FineReason {
+  LATE_PAYMENT
+  MISSED_1
+  MISSED_2
+  MISSED_3
+}
+
+enum FineStatus {
+  ACTIVE
+  PAID
+  WAIVED
+}
+
+// ============================================================================
+// Table 11 - Fine System Settings
+// ============================================================================
+model FineSystemSetting {
+  id         String     @id @default(cuid())
+  isEnabled  Boolean    @default(false) @map("is_enabled")
+  enabledAt  DateTime?  @map("enabled_at")
+  disabledAt DateTime?  @map("disabled_at")
+  updatedAt  DateTime   @updatedAt @map("updated_at")
+
+  @@map("fine_system_settings")
+}
+
+// ============================================================================
+// Table 12 - Organizational Expenses
+// ============================================================================
+model OrganizationalExpense {
+  id                  String     @id @default(cuid())
+  expenseName         String     @map("expense_name")
+  description         String?
+  amount              Float
+  expenseDate         DateTime   @map("expense_date")
+  holderId            String     @map("holder_id")
+  category            String?
+  receiptUrl          String?    @map("receipt_url")
+  holderTransactionId String?    @map("holder_transaction_id")
+  createdById         String     @map("created_by")
+  updatedById         String?    @map("updated_by")
+  deletedAt           DateTime?  @map("deleted_at")
+  deletedById         String?    @map("deleted_by")
+  deletionReason      String?    @map("deletion_reason")
+  createdAt           DateTime   @default(now()) @map("created_at")
+  updatedAt           DateTime   @updatedAt @map("updated_at")
+
+  holder              Holder     @relation(fields: [holderId], references: [id], onDelete: Restrict)
+  createdByUser       User       @relation("ExpenseCreator", fields: [createdById], references: [id])
+  updatedByUser       User?      @relation("ExpenseUpdater", fields: [updatedById], references: [id])
+  deletedByUser       User?      @relation("ExpenseDeleter", fields: [deletedById], references: [id])
+
+  @@index([holderId])
+  @@index([expenseDate])
+  @@index([deletedAt])
+  @@map("organizational_expenses")
+}
+
+// ============================================================================
+// Table 13 - Transfers
+// ============================================================================
+model Transfer {
+  id                String          @id @default(cuid())
+  fromHolderId      String          @map("from_holder_id")
+  toHolderId        String          @map("to_holder_id")
+  amount            Float
+  reason            String
+  status            TransferStatus  @default(PENDING)
+  initiatedById     String          @map("initiated_by")
+  approvedById      String?         @map("approved_by")
+  rejectionReason   String?         @map("rejection_reason")
+  fromTransactionId String?         @map("from_transaction_id")
+  toTransactionId   String?         @map("to_transaction_id")
+  transferDate      DateTime        @map("transfer_date")
+  actionedAt        DateTime?       @map("actioned_at")
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+
+  fromHolder        Holder          @relation("TransferFrom", fields: [fromHolderId], references: [id])
+  toHolder          Holder          @relation("TransferTo", fields: [toHolderId], references: [id])
+  initiatedBy       User            @relation("TransferInitiator", fields: [initiatedById], references: [id])
+  approvedBy        User?           @relation("TransferApprover", fields: [approvedById], references: [id])
+
+  @@index([status])
+  @@index([fromHolderId])
+  @@map("transfers")
+}
+
+enum TransferStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// ============================================================================
+// Table 14 - Investments
+// ============================================================================
+model Investment {
+  id                  String            @id @default(cuid())
+  investmentNumber    String            @unique @map("investment_number")
+  title               String
+  description         String?
+  category            InvestmentCategory
+  model               InvestmentModel
+  totalAssetValue     Float             @map("total_asset_value")
+  synerzyCapital      Float             @map("synerzy_capital")
+  synerzyOwnershipPct Float             @map("synerzy_ownership_pct")
+  hasExternalShares   Boolean           @default(false) @map("has_external_shares")
+  sharePricePerUnit   Float?            @map("share_price_per_unit")
+  totalSharesIssued   Int?              @map("total_shares_issued")
+  linkedPollId        String?           @map("linked_poll_id")
+  status              InvestmentStatus  @default(ACTIVE)
+  startDate           DateTime          @map("start_date")
+  closeDate           DateTime?         @map("close_date")
+  finalSalePrice      Float?            @map("final_sale_price")
+  lifetimeProfitLoss  Float?            @map("lifetime_profit_loss")
+  emergencyFundTotal  Float             @default(0) @map("emergency_fund_total")
+  createdById         String            @map("created_by")
+  closedById          String?           @map("closed_by")
+  createdAt           DateTime          @default(now()) @map("created_at")
+  updatedAt           DateTime          @updatedAt @map("updated_at")
+  deletedAt           DateTime?         @map("deleted_at")
+
+  // Relations
+  funding             InvestmentFunding[]
+  shareholders        InvestmentShareholder[]
+  entries             InvestmentEntry[]
+  profitDistributions InvestmentProfitDistribution[]
+  createdByUser       User              @relation("InvestmentCreator", fields: [createdById], references: [id])
+  closedByUser        User?             @relation("InvestmentCloser", fields: [closedById], references: [id])
+  linkedPoll          Poll?             @relation(fields: [linkedPollId], references: [id])
+
+  @@index([status])
+  @@index([investmentNumber])
+  @@map("investments")
+}
+
+enum InvestmentCategory {
+  LAND
+  PRODUCT
+  SHOP
+  SERVICE
+  OTHER
+}
+
+enum InvestmentModel {
+  ONE_TIME
+  RECURRING
+}
+
+enum InvestmentStatus {
+  ACTIVE
+  CLOSED
+}
+
+// ============================================================================
+// Table 15 - Investment Funding
+// ============================================================================
+model InvestmentFunding {
+  id                  String      @id @default(cuid())
+  investmentId        String      @map("investment_id")
+  holderId            String      @map("holder_id")
+  amount              Float
+  holderTransactionId String?     @map("holder_transaction_id")
+  fundedAt            DateTime    @default(now()) @map("funded_at")
+
+  investment          Investment  @relation(fields: [investmentId], references: [id], onDelete: Restrict)
+  holder              Holder      @relation(fields: [holderId], references: [id], onDelete: Restrict)
+
+  @@unique([investmentId, holderId])
+  @@index([investmentId])
+  @@map("investment_funding")
+}
+
+// ============================================================================
+// Table 16 - Investment Shareholders
+// ============================================================================
+model InvestmentShareholder {
+  id                  String    @id @default(cuid())
+  investmentId        String    @map("investment_id")
+  investorName        String    @map("investor_name")
+  investorType        InvestorType @map("investor_type")
+  memberId            String?   @map("member_id")
+  sharesCount         Int       @default(0) @map("shares_count")
+  capitalContributed  Float     @map("capital_contributed")
+  ownershipPct        Float     @map("ownership_pct")
+  totalProfitReceived Float     @default(0) @map("total_profit_received")
+  totalLossAbsorbed   Float     @default(0) @map("total_loss_absorbed")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  investment          Investment @relation(fields: [investmentId], references: [id], onDelete: Restrict)
+  member              User?      @relation("ShareholderMember", fields: [memberId], references: [id])
+  payouts             InvestmentShareholderPayout[]
+
+  @@index([investmentId])
+  @@index([memberId])
+  @@map("investment_shareholders")
+}
+
+enum InvestorType {
+  MEMBER
+  EXTERNAL
+}
+
+// ============================================================================
+// Table 17 - Investment Entries (Income/Expense)
+// ============================================================================
+model InvestmentEntry {
+  id            String      @id @default(cuid())
+  investmentId  String      @map("investment_id")
+  entryType     EntryType   @map("entry_type")
+  amount        Float
+  description   String
+  entryDate     DateTime    @map("entry_date")
+  entryMonth    DateTime    @map("entry_month")
+  receiptUrl    String?     @map("receipt_url")
+  createdById   String      @map("created_by")
+  updatedById   String?     @map("updated_by")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+  deletedAt     DateTime?   @map("deleted_at")
+
+  investment    Investment  @relation(fields: [investmentId], references: [id], onDelete: Restrict)
+  createdBy     User        @relation("EntryCreator", fields: [createdById], references: [id])
+
+  @@index([investmentId])
+  @@index([entryDate])
+  @@index([entryMonth])
+  @@index([entryType])
+  @@map("investment_entries")
+}
+
+enum EntryType {
+  INCOME
+  EXPENSE
+}
+
+// ============================================================================
+// Table 18 - Investment Profit Distributions
+// ============================================================================
+model InvestmentProfitDistribution {
+  id                  String    @id @default(cuid())
+  investmentId        String    @map("investment_id")
+  distributionMonth   DateTime  @map("distribution_month")
+  totalIncome         Float     @map("total_income")
+  totalExpenses       Float     @map("total_expenses")
+  netProfit           Float     @map("net_profit")
+  synerzyShare        Float     @map("synerzy_share")
+  emergencyFundCut    Float     @map("emergency_fund_cut")
+  synerzyNetToFund    Float     @map("synerzy_net_to_fund")
+  destinationHolderId String    @map("destination_holder_id")
+  holderTransactionId String?   @map("holder_transaction_id")
+  emrgFundTransactionId String? @map("emrg_fund_transaction_id")
+  distributedById     String    @map("distributed_by")
+  distributedAt       DateTime  @default(now()) @map("distributed_at")
+
+  investment          Investment @relation(fields: [investmentId], references: [id], onDelete: Restrict)
+  destinationHolder   Holder     @relation(fields: [destinationHolderId], references: [id])
+  distributedBy       User       @relation("ProfitDistBy", fields: [distributedById], references: [id])
+  shareholderPayouts  InvestmentShareholderPayout[]
+
+  @@unique([investmentId, distributionMonth])
+  @@index([investmentId])
+  @@index([distributionMonth])
+  @@map("investment_profit_distributions")
+}
+
+// ============================================================================
+// Table 19 - Investment Shareholder Payouts
+// ============================================================================
+model InvestmentShareholderPayout {
+  id               String    @id @default(cuid())
+  distributionId   String    @map("distribution_id")
+  shareholderId    String    @map("shareholder_id")
+  profitShare      Float     @map("profit_share")
+  isPaidPhysically Boolean   @default(false) @map("is_paid_physically")
+  markedPaidById   String?   @map("marked_paid_by")
+  markedPaidAt     DateTime? @map("marked_paid_at")
+  notes            String?
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  distribution     InvestmentProfitDistribution @relation(fields: [distributionId], references: [id])
+  shareholder      InvestmentShareholder        @relation(fields: [shareholderId], references: [id])
+  markedPaidBy     User?                        @relation("PayoutMember", fields: [markedPaidById], references: [id])
+
+  @@index([distributionId])
+  @@index([shareholderId])
+  @@map("investment_shareholder_payouts")
+}
+
+// ============================================================================
+// Table 20 - Emergency Fund Transactions
+// ============================================================================
+model EmergencyFundTransaction {
+  id              String      @id @default(cuid())
+  transactionType EmrgTxType  @map("transaction_type")
+  amount          Float
+  description     String
+  referenceType   String?     @map("reference_type")
+  referenceId     String?     @map("reference_id")
+  approvedById    String?     @map("approved_by")
+  transactionDate DateTime    @map("transaction_date")
+  createdById     String      @map("created_by")
+  createdAt       DateTime    @default(now()) @map("created_at")
+
+  approvedBy      User?       @relation("EmrgFundApprovedBy", fields: [approvedById], references: [id])
+  createdByUser   User        @relation("EmrgFundCreatedBy", fields: [createdById], references: [id])
+
+  @@index([transactionDate])
+  @@map("emergency_fund_transactions")
+}
+
+enum EmrgTxType {
+  CREDIT
+  DEBIT
+}
+
+// ============================================================================
+// Table 21 - Loans
+// ============================================================================
+model Loan {
+  id                  String      @id @default(cuid())
+  memberId            String      @map("member_id")
+  amount              Float
+  fromHolderId        String      @map("from_holder_id")
+  holderTransactionId String?     @map("holder_transaction_id")
+  issuedDate          DateTime    @map("issued_date")
+  dueDate             DateTime    @map("due_date")
+  amountRepaid        Float       @default(0) @map("amount_repaid")
+  status              LoanStatus  @default(ACTIVE)
+  approvedById        String      @map("approved_by")
+  createdAt           DateTime    @default(now()) @map("created_at")
+  updatedAt           DateTime    @updatedAt @map("updated_at")
+
+  member              User        @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  fromHolder          Holder      @relation(fields: [fromHolderId], references: [id])
+  repayments          LoanRepayment[]
+
+  @@index([memberId])
+  @@index([status])
+  @@map("loans")
+}
+
+enum LoanStatus {
+  ACTIVE
+  REPAID
+  OVERDUE
+  CANCELLED
+}
+
+// ============================================================================
+// Table 22 - Loan Repayments
+// ============================================================================
+model LoanRepayment {
+  id                  String        @id @default(cuid())
+  loanId              String        @map("loan_id")
+  amount              Float
+  repaymentDate       DateTime      @map("repayment_date")
+  toHolderId          String        @map("to_holder_id")
+  holderTransactionId String?       @map("holder_transaction_id")
+  paymentMethod       PaymentMethod? @map("payment_method")
+  referenceNumber     String?       @map("reference_number")
+  createdById         String        @map("created_by")
+  createdAt           DateTime      @default(now()) @map("created_at")
+
+  loan                Loan          @relation(fields: [loanId], references: [id], onDelete: Restrict)
+  toHolder            Holder        @relation(fields: [toHolderId], references: [id])
+  createdByUser       User          @relation(fields: [createdById], references: [id])
+
+  @@index([loanId])
+  @@map("loan_repayments")
+}
+
+// ============================================================================
+// Table 23 - Polls
+// ============================================================================
+model Poll {
+  id                 String           @id @default(cuid())
+  title              String
+  description        String?
+  pollType           PollType         @map("poll_type")
+  decisionCategory   DecisionCategory @map("decision_category")
+  thresholdPass      Float            @default(60.0) @map("threshold_pass")
+  thresholdFail      Float            @default(50.0) @map("threshold_fail")
+  options            String           // JSON array of option strings
+  status             PollStatus       @default(ACTIVE)
+  resultPercentage   Float?           @map("result_percentage")
+  winningOption      String?          @map("winning_option")
+  managementDecision String?          @map("management_decision")
+  managementReason   String?          @map("management_reason")
+  decidedById        String?          @map("decided_by")
+  decidedAt          DateTime?        @map("decided_at")
+  endDate            DateTime         @map("end_date")
+  createdById        String           @map("created_by")
+  createdAt          DateTime         @default(now()) @map("created_at")
+  updatedAt          DateTime         @updatedAt @map("updated_at")
+
+  votes              PollVote[]
+  linkedInvestments  Investment[]
+
+  @@index([status])
+  @@index([endDate])
+  @@map("polls")
+}
+
+enum PollType {
+  PUBLIC
+  ANONYMOUS
+}
+
+enum DecisionCategory {
+  GENERAL
+  POLICY
+  NEW_MEMBER
+  INVESTMENT_APPROVAL
+  DISSOLUTION
+  OTHER
+}
+
+enum PollStatus {
+  ACTIVE
+  CLOSED
+  PASSED
+  FAILED
+  MANAGEMENT_DECISION
+}
+
+// ============================================================================
+// Table 24 - Poll Votes
+// ============================================================================
+model PollVote {
+  id             String    @id @default(cuid())
+  pollId         String    @map("poll_id")
+  memberId       String    @map("member_id")
+  selectedOption String    @map("selected_option")
+  votedAt        DateTime  @default(now()) @map("voted_at")
+
+  poll           Poll      @relation(fields: [pollId], references: [id], onDelete: Restrict)
+  member         User      @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@unique([pollId, memberId])
+  @@index([pollId])
+  @@map("poll_votes")
+}
+
+// ============================================================================
+// Table 25 - Discussions
+// ============================================================================
+model Discussion {
+  id          String            @id @default(cuid())
+  title       String
+  body        String
+  category    DiscussionCategory
+  isPinned    Boolean           @default(false) @map("is_pinned")
+  isClosed    Boolean           @default(false) @map("is_closed")
+  closedAt    DateTime?         @map("closed_at")
+  closedById  String?           @map("closed_by")
+  createdById String            @map("created_by")
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
+  deletedAt   DateTime?         @map("deleted_at")
+  deletedById String?           @map("deleted_by")
+
+  comments    Comment[]
+  createdBy   User              @relation(fields: [createdById], references: [id])
+
+  @@index([category])
+  @@index([isPinned])
+  @@index([isClosed])
+  @@map("discussions")
+}
+
+enum DiscussionCategory {
+  INVESTMENT
+  POLICY
+  GENERAL
+  ANNOUNCEMENT
+}
+
+// ============================================================================
+// Table 26 - Comments
+// ============================================================================
+model Comment {
+  id           String     @id @default(cuid())
+  discussionId String     @map("discussion_id")
+  memberId     String     @map("member_id")
+  parentId     String?    @map("parent_id")
+  body         String
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+  deletedAt    DateTime?  @map("deleted_at")
+  deletedById  String?    @map("deleted_by")
+
+  discussion   Discussion @relation(fields: [discussionId], references: [id], onDelete: Restrict)
+  member       User       @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  parent       Comment?   @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  replies      Comment[]  @relation("CommentReplies")
+
+  @@index([discussionId])
+  @@index([parentId])
+  @@map("comments")
+}
+
+// ============================================================================
+// Table 27 - Notifications
+// ============================================================================
+model Notification {
+  id               String    @id @default(cuid())
+  recipientId      String    @map("recipient_id")
+  title            String
+  body             String
+  notificationType String    @map("notification_type")
+  referenceType    String?   @map("reference_type")
+  referenceId      String?   @map("reference_id")
+  isRead           Boolean   @default(false) @map("is_read")
+  readAt           DateTime? @map("read_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  recipient        User      @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([recipientId])
+  @@index([recipientId, isRead])
+  @@map("notifications")
+}
+
+// ============================================================================
+// Table 28 - Audit Logs
+// ============================================================================
+model AuditLog {
+  id                String    @id @default(cuid())
+  actorType         String    @map("actor_type")
+  actorId           String?   @map("actor_id")
+  actorName         String    @map("actor_name")
+  actorRole         String    @map("actor_role")
+  action            String
+  entityType        String    @map("entity_type")
+  entityId          String?   @map("entity_id")
+  entityDescription String?   @map("entity_description")
+  beforeValue       String?   @map("before_value")
+  afterValue        String?   @map("after_value")
+  ipAddress         String?   @map("ip_address")
+  userAgent         String?   @map("user_agent")
+  performedAt       DateTime  @default(now()) @map("performed_at")
+
+  user              User?     @relation("UserAuditLogs", fields: [actorId], references: [id])
+
+  @@index([actorId])
+  @@index([entityType, entityId])
+  @@index([performedAt])
+  @@index([action])
+  @@map("audit_logs")
+}
+
+// ============================================================================
+// Table 29 - Login History
+// ============================================================================
+model LoginHistory {
+  id             String    @id @default(cuid())
+  actorType      String    @map("actor_type")
+  actorId        String?   @map("actor_id")
+  status         String
+  ipAddress      String?   @map("ip_address")
+  userAgent      String?   @map("user_agent")
+  failureReason  String?   @map("failure_reason")
+  attemptedAt    DateTime  @default(now()) @map("attempted_at")
+
+  @@index([actorId])
+  @@index([attemptedAt])
+  @@map("login_history")
+}
+
+// ============================================================================
+// Table 30 - Role History
+// ============================================================================
+model RoleHistory {
+  id             String    @id @default(cuid())
+  memberId       String    @map("member_id")
+  role           String
+  assignedBy     String    @map("assigned_by")
+  assignedReason String?   @map("assigned_reason")
+  assignedAt     DateTime  @default(now()) @map("assigned_at")
+  removedAt      DateTime? @map("removed_at")
+  removedBy      String?   @map("removed_by")
+  removalReason  String?   @map("removal_reason")
+
+  member         User      @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@index([memberId])
+  @@map("role_history")
+}
+
+// ============================================================================
+// Table 31 - System Settings
+// ============================================================================
+model SystemSetting {
+  id           String    @id @default(cuid())
+  settingKey   String    @unique @map("setting_key")
+  settingValue String?   @map("setting_value")
+  settingType  String    @map("setting_type")
+  description  String?
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@map("system_settings")
+}
+
